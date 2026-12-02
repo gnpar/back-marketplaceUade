@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -102,6 +103,29 @@ class CookieSesionIntegrationTest {
                 .andExpect(cookie().exists(COOKIE_CSRF)).andExpect(cookie().httpOnly(COOKIE_CSRF, false));
     }
 
+    @Test
+    void lasRequestsAutenticadasNoBorranLaCookieCsrf() throws Exception {
+        Cookie sesion = login();
+        Cookie csrf = cookieCsrf();
+
+        mockMvc.perform(get("/api/usuarios/me").cookie(sesion, csrf).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(cookie().doesNotExist(COOKIE_CSRF));
+    }
+
+    @Test
+    void reutilizarElTokenCsrfSinLaCookieDevuelve403() throws Exception {
+        Cookie sesion = login();
+        Cookie csrf = cookieCsrf();
+        String cuerpo = "{\"nombreUsuario\":\"juan1\",\"mail\":\"juan@test.com\",\"nombre\":\"Juan\",\"apellido\":\"Perez\",\"fechaNacimiento\":\"1995-05-20\",\"sexo\":\"MASCULINO\"}";
+
+        mockMvc.perform(put("/api/usuarios/" + usuario.getId()).contentType(MediaType.APPLICATION_JSON).content(cuerpo)
+                .cookie(sesion, csrf).header(HEADER_CSRF, csrf.getValue())).andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/usuarios/" + usuario.getId()).contentType(MediaType.APPLICATION_JSON).content(cuerpo)
+                .cookie(sesion).header(HEADER_CSRF, csrf.getValue())).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
     // Simula el ataque CSRF: el navegador manda la cookie de sesion solo, pero el
     // sitio atacante no puede leer XSRF-TOKEN para armar el header.
     @Test
@@ -134,6 +158,13 @@ class CookieSesionIntegrationTest {
     @Test
     void elLogoutConSesionTambienPideElTokenCsrf() throws Exception {
         mockMvc.perform(post("/api/usuarios/logout").cookie(login())).andExpect(status().isForbidden());
+    }
+
+    private Cookie cookieCsrf() throws Exception {
+        Cookie cookie = mockMvc.perform(get("/api/categorias").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie(COOKIE_CSRF);
+        assertNotNull(cookie);
+        return cookie;
     }
 
     /** Hace login y devuelve la cookie de sesion que puso el back. */
